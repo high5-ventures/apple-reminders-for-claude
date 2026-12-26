@@ -53,7 +53,9 @@
 //       "title": "...",
 //       "body": "...",
 //       "dueDate": "...",
+//                                 // (a date without a time keeps the time it has)
 //       "clearDueDate": true,     // explicit wipe
+//       "clearDueTime": true,     // keep the day, drop the time
 //       "priority": 5,
 //       "recurrence": { ... },    // replaces the repeat rule
 //       "clearRecurrence": true } // stops the reminder repeating
@@ -238,6 +240,99 @@ func setDueDate(_ r: EKReminder, _ due: DueDate) {
     case .day(let comps):
         r.dueDateComponents = comps
     }
+}
+
+extension DueDate {
+    /// The due date a reminder carries, or nil when it has none.
+    init?(_ dc: DateComponents?) {
+        if let day = dueDay(dc) {
+            self = .day(day)
+        } else if let dc = dc, let d = gregorian.date(from: dc) {
+            self = .time(d)
+        } else {
+            return nil
+        }
+    }
+
+    /// The local calendar day it falls on, without a time.
+    var day: DateComponents {
+        let ymd: DateComponents
+        switch self {
+        case .time(let d): ymd = gregorian.dateComponents([.year, .month, .day], from: d)
+        case .day(let comps): ymd = comps
+        }
+        return DateComponents(calendar: gregorian, year: ymd.year, month: ymd.month, day: ymd.day)
+    }
+
+    /// A day without a time takes over the time of day of `old`, if that has
+    /// one: "move it to Thursday" keeps 18:00.
+    func keepingTime(of old: DueDate?) -> DueDate {
+        guard case .day = self, case .time(let oldTime)? = old else { return self }
+        let time = gregorian.dateComponents([.hour, .minute, .second], from: oldTime)
+        let comps = DateComponents(
+            year: day.year, month: day.month, day: day.day,
+            hour: time.hour, minute: time.minute, second: time.second
+        )
+        return gregorian.date(from: comps).map(DueDate.time) ?? self
+    }
+}
+
+/// Bring the alerts along when the due date changes from `old` to `new`.
+///
+/// - The alert at the old due time goes; `setDueDate` adds one at the new time.
+/// - An alert at another point in time moves by as many days as the due date
+///   and keeps its time of day. It stays as it is when the due date is removed.
+/// - An alert for arriving at or leaving a place stays as it is.
+func moveAlerts(_ r: EKReminder, from old: DueDate?, to new: DueDate?) {
+    let days: Int
+    if let old = old, let new = new {
+        days = gregorian.dateComponents([.day], from: old.day, to: new.day).day ?? 0
+    } else {
+        days = 0
+    }
+    for alarm in r.alarms ?? [] {
+        guard alarm.structuredLocation == nil, let date = alarm.absoluteDate else { continue }
+        // The alert can carry fractions of a second that the due date lacks.
+        if case .time(let oldTime)? = old, abs(date.timeIntervalSince(oldTime)) < 1 {
+            r.removeAlarm(alarm)
+        } else if days != 0, let moved = gregorian.date(byAdding: .day, value: days, to: date) {
+            r.removeAlarm(alarm)
+            r.addAlarm(EKAlarm(absoluteDate: moved))
+        }
+    }
+}
+
+/// Change the due date, or remove it with nil, without losing alerts.
+func changeDueDate(_ r: EKReminder, to new: DueDate?) {
+    moveAlerts(r, from: DueDate(r.dueDateComponents), to: new)
+    if let new = new {
+        setDueDate(r, new)
+    } else {
+        r.dueDateComponents = nil
+    }
+}
+
+/// What an update payload asks to do with the due date.
+enum DueDateUpdate {
+    case unchanged
+    case change(DueDate?)
+    case invalid(String)
+}
+
+/// Read `clearDueDate`, `dueDate` and `clearDueTime` from an update payload
+/// for a reminder that is due at `current`.
+func parseDueDateUpdate(_ obj: [String: Any], current: DueDate?) -> DueDateUpdate {
+    if (obj["clearDueDate"] as? Bool) ?? false { return .change(nil) }
+
+    let clearTime = (obj["clearDueTime"] as? Bool) ?? false
+    if let dueStr = obj["dueDate"] as? String {
+        guard let due = parseDueDate(dueStr) else {
+            return .invalid(invalidDueDateMessage(dueStr))
+        }
+        return .change(clearTime ? .day(due.day) : due.keepingTime(of: current))
+    }
+    if clearTime, let current = current { return .change(.day(current.day)) }
+    return .unchanged
 }
 
 func invalidDueDateMessage(_ s: String) -> String {
@@ -1050,24 +1145,11 @@ enum Command {
             }
         }
 
-        let clearDue = (obj["clearDueDate"] as? Bool) ?? false
-        if clearDue {
-            r.dueDateComponents = nil
-            if let alarms = r.alarms {
-                for a in alarms { r.removeAlarm(a) }
-            }
-        } else if let dueStr = obj["dueDate"] as? String {
-            guard let due = parseDueDate(dueStr) else {
-                return Json.err(
-                    code: "INVALID_PAYLOAD",
-                    message: invalidDueDateMessage(dueStr)
-                )
-            }
-            // Existing alarms belong to the old due date.
-            if let alarms = r.alarms {
-                for a in alarms { r.removeAlarm(a) }
-            }
-            setDueDate(r, due)
+        switch parseDueDateUpdate(obj, current: DueDate(r.dueDateComponents)) {
+        case .unchanged: break
+        case .change(let due): changeDueDate(r, to: due)
+        case .invalid(let message):
+            return Json.err(code: "INVALID_PAYLOAD", message: message)
         }
 
         if clearRecurrence {
@@ -1144,6 +1226,8 @@ enum Command {
                 message: "No reminder with id '\(id)'."
             )
         }
+        // Read before the removal: the result is the only way to recreate it.
+        let deleted = reminderDict(r)
         do {
             try Store.shared.store.remove(r, commit: true)
         } catch {
@@ -1152,7 +1236,7 @@ enum Command {
                 message: error.localizedDescription
             )
         }
-        return Json.ok(["deleted_id": id])
+        return Json.ok(["deleted_id": id, "reminder": deleted])
     }
 }
 

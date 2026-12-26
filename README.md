@@ -243,7 +243,7 @@ All 13 tools return a stable JSON envelope — `{ "status": "ok", "data": ... }`
 | `update_reminder` | destructive, idempotent | Update an existing reminder, including its repeat rule |
 | `complete_reminder` | destructive | Mark as completed; a repeating reminder moves on to its next occurrence |
 | `uncomplete_reminder` | destructive, idempotent | Unmark completed |
-| `delete_reminder` | destructive, idempotent | Permanently delete |
+| `delete_reminder` | destructive, idempotent | Permanently delete (off by default, see the extension's settings) |
 
 "Destructive" here follows the MCP specification: it means the operation mutates existing state irreversibly from the user's point of view. Claude clients use these hints to decide when to prompt for confirmation.
 

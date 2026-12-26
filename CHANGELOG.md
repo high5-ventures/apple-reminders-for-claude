@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+- **Changing a due date no longer loses alerts**: every alert was removed, including those for arriving at or leaving a place. Now place alerts stay, the alert at the due time moves with it, and alerts at other times move by the same number of days.
+
+### Changed
+- **A new date without a time keeps the time of day**: "move it to Thursday" on a reminder at 18:00 gives Thursday 18:00. The new `clearDueTime: true` removes the time.
+- **Deleting is off by default**: `delete_reminder` appears only with "Allow deleting reminders" turned on in the extension's settings, or with `APPLE_REMINDERS_ALLOW_DELETE=true`. Its result now carries the deleted reminder.
+
 ## [1.2.1] — 2026-11-13
 
 ### Changed

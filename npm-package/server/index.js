@@ -34,6 +34,10 @@ if (!BINARY) {
   process.exit(1);
 }
 
+// Deleting is permanent, so the tool is offered only when the user opted in
+// (the extension's "Allow deleting" setting, or this variable set to "true").
+const ALLOW_DELETE = process.env.APPLE_REMINDERS_ALLOW_DELETE === "true";
+
 // ---------------------------------------------------------------------------
 // Binary invocation
 // ---------------------------------------------------------------------------
@@ -431,7 +435,12 @@ const TOOLS = [
         dueDate: {
           type: "string",
           description:
-            "New due date: ISO-8601 local time like 2026-04-11T18:00:00, or YYYY-MM-DD like 2026-04-11 for a date without a time. Replaces the existing alerts; ignored when clearDueDate is true",
+            "New due date: ISO-8601 local time like 2026-04-11T18:00:00, or YYYY-MM-DD like 2026-04-11 for a date without a time. A date without a time keeps the reminder's current time of day. Alerts move along by the same number of days; alerts for a place stay. Ignored when clearDueDate is true",
+        },
+        clearDueTime: {
+          type: "boolean",
+          description:
+            "If true, keep the day but remove the time, and with it the alert at that time",
         },
         clearDueDate: {
           type: "boolean",
@@ -485,7 +494,7 @@ const TOOLS = [
   },
   {
     name: "delete_reminder",
-    description: "Permanently delete a reminder by ID.",
+    description: "Permanently delete a reminder by ID. Returns the deleted reminder's fields; alerts for a place are not among them.",
     inputSchema: {
       type: "object",
       properties: {
@@ -507,7 +516,7 @@ const server = new Server(
 );
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
-  tools: TOOLS,
+  tools: TOOLS.filter((t) => ALLOW_DELETE || t.name !== "delete_reminder"),
 }));
 
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
@@ -595,6 +604,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         if (typeof args.body === "string") payload.body = args.body;
         if (typeof args.dueDate === "string") payload.dueDate = args.dueDate;
         if (args.clearDueDate === true) payload.clearDueDate = true;
+        if (args.clearDueTime === true) payload.clearDueTime = true;
         if (typeof args.priority === "number") payload.priority = args.priority;
         if (args.recurrence != null) payload.recurrence = args.recurrence;
         if (args.clearRecurrence === true) payload.clearRecurrence = true;
@@ -618,6 +628,14 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         );
 
       case "delete_reminder":
+        if (!ALLOW_DELETE) {
+          const e = new Error(
+            "Deleting reminders is turned off. Complete the reminder instead, or turn on " +
+              "\"Allow deleting reminders\" in the extension's settings."
+          );
+          e.envelopeCode = "DELETE_DISABLED";
+          throw e;
+        }
         requireString(args, "id");
         return envelopeToMcpResult(
           await runBinary(["delete-reminder", args.id])
