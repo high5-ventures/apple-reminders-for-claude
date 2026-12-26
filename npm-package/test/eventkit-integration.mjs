@@ -20,7 +20,7 @@ await client.connect(
   new StdioClientTransport({
     command: process.execPath,
     args: ["server/index.js"],
-    env: { ...process.env },
+    env: { ...process.env, APPLE_REMINDERS_ALLOW_DELETE: "true" },
   })
 );
 
@@ -199,6 +199,19 @@ if (u) {
   okData(await call("update_reminder", { id: u.id, clearDueDate: true, clearRecurrence: true }), "update removes due date and rule together");
   const cleared = await stored(u.id);
   check(cleared.due_date === null && cleared.recurrence === null, "due date and rule are gone", cleared);
+}
+
+// --- Moving a due date --------------------------------------------------------
+// The time of day survives a date without a time; clearDueTime removes it.
+
+const m = await created({ dueDate: `${tomorrow}T18:00:00` }, "move");
+if (m) {
+  okData(await call("update_reminder", { id: m.id, dueDate: inAMonth }), "move to a day without a time");
+  let moved = await stored(m.id);
+  check(moved.due_date === `${inAMonth}T18:00:00` && moved.remind_me_date === `${inAMonth}T18:00:00`, "time of day and alert moved along", moved);
+  okData(await call("update_reminder", { id: m.id, clearDueTime: true }), "clearDueTime");
+  moved = await stored(m.id);
+  check(moved.due_date === inAMonth && moved.remind_me_date === null, "the day stays, time and alert are gone", moved);
 }
 
 // --- Completing a repeating reminder ---------------------------------------

@@ -86,7 +86,7 @@ ${CLAUDE_SKILL_DIR}/bin/reminders-eventkit list-reminders "Reise und Freizeit" "
 | `update-reminder` | `-` (JSON on stdin) | `{"reminder": <reminder>}` |
 | `complete-reminder` | `<id>` | `{"reminder": <reminder>}` |
 | `uncomplete-reminder` | `<id>` | `{"reminder": <reminder>}` |
-| `delete-reminder` | `<id>` | `{"deleted_id": "..."}` |
+| `delete-reminder` | `<id>` | `{"deleted_id": "...", "reminder": {...}}` |
 
 ### Filter values
 
@@ -115,8 +115,9 @@ ${CLAUDE_SKILL_DIR}/bin/reminders-eventkit list-reminders "Reise und Freizeit" "
   "id": "B769EAF1-7271-4EE7-B228-8A0FD6B65B47",  // required
   "title": "...",                        // optional, replaces
   "body": "...",                         // optional, replaces
-  "dueDate": "2026-04-11T18:00:00",      // optional, replaces the due date and its alerts
+  "dueDate": "2026-04-11T18:00:00",      // optional; a date without a time keeps the time of day
   "clearDueDate": true,                  // optional, wipes due date explicitly
+  "clearDueTime": true,                  // optional, keeps the day and drops the time
   "priority": 5,                         // optional
   "recurrence": { "frequency": "daily" },// optional, replaces the repeat rule
   "clearRecurrence": true                // optional, stops the reminder repeating

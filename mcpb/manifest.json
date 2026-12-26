@@ -84,8 +84,18 @@
         "${__dirname}/server/index.js"
       ],
       "env": {
-        "REMINDERS_BINARY": "${__dirname}/bin/reminders-eventkit"
+        "REMINDERS_BINARY": "${__dirname}/bin/reminders-eventkit",
+        "APPLE_REMINDERS_ALLOW_DELETE": "${user_config.allow_delete}"
       }
+    }
+  },
+  "user_config": {
+    "allow_delete": {
+      "type": "boolean",
+      "title": "Allow deleting reminders",
+      "description": "Deleting is permanent. While this is off, Claude can complete reminders but not delete them.",
+      "default": false,
+      "required": false
     }
   },
   "keywords": [

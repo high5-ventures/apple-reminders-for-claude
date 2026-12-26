@@ -125,7 +125,7 @@ jobs:
             await client.connect(new StdioClientTransport({
               command: process.execPath,
               args: ["server/index.js"],
-              env: { ...process.env },
+              env: { ...process.env, APPLE_REMINDERS_ALLOW_DELETE: "true" },
             }));
             const { tools } = await client.listTools();
             await client.close();
